@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="theme-color" content="#7c3aed"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<link rel="manifest" href="manifest.json"/>
+<title>PenCap AI · Anomaly Detector</title>
+<style>
+:root {
+  --bg:       #06060f;
+  --surface:  #0e0e1c;
+  --border:   #1e1e3a;
+  --accent:   #7c3aed;
+  --accent2:  #06b6d4;
+  --ok:       #10b981;
+  --danger:   #ef4444;
+  --warn:     #f59e0b;
+  --text:     #e2e8f0;
+  --muted:    #64748b;
+  --glow-ok:  0 0 24px #10b98155;
+  --glow-bad: 0 0 24px #ef444455;
+  --glow-acc: 0 0 24px #7c3aed55;
+  --radius:   14px;
+  --font-mono:'JetBrains Mono', 'Fira Code', monospace;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100dvh;
+  overflow-x: hidden;
+}
+
+/* ── Background grid ──────────────────────────────── */
+body::before {
+  content: '';
+  position: fixed; inset: 0; z-index: 0;
+  background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 40px 40px;
+  opacity: .35;
+}
+body::after {
+  content: '';
+  position: fixed; inset: 0; z-index: 0;
+  background: radial-gradient(ellipse 80% 60% at 50% -10%, #7c3aed22 0%, transparent 70%);
+}
+
+/* ── Layout ───────────────────────────────────────── */
+#app { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; padding: 16px; }
+
+/* ── Header ───────────────────────────────────────── */
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 0 20px;
+}
+.logo { display: flex; align-items: center; gap: 10px; }
+.logo-icon {
+  width: 38px; height: 38px; border-radius: 10px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  display: grid; place-items: center; font-size: 20px;
+  box-shadow: var(--glow-acc);
+}
+.logo-text { font-size: 1.2rem; font-weight: 700; letter-spacing: -.02em; }
+.logo-text span { color: var(--accent2); }
+
+.status-pill {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 100px; padding: 6px 14px; font-size: .78rem;
+}
+.pulse {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--muted); flex-shrink: 0;
+  transition: background .3s;
+}
+.pulse.live { background: var(--ok); animation: blink 1.2s infinite; box-shadow: 0 0 8px var(--ok); }
+.pulse.error { background: var(--danger); }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+/* ── Config bar ───────────────────────────────────── */
+.config-bar {
+  display: flex; flex-wrap: wrap; gap: 10px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px;
+  align-items: center;
+}
+.config-bar label { font-size: .78rem; color: var(--muted); margin-right: 4px; }
+.config-bar input[type=text], .config-bar input[type=number] {
+  background: var(--bg); border: 1px solid var(--border); color: var(--text);
+  border-radius: 8px; padding: 6px 10px; font-size: .82rem; font-family: var(--font-mono);
+  outline: none; transition: border-color .2s;
+}
+.config-bar input:focus { border-color: var(--accent); }
+.config-bar input[type=text] { width: 220px; }
+.config-bar input[type=number] { width: 68px; }
+#btn-connect {
+  margin-left: auto;
+  background: linear-gradient(135deg, var(--accent), #5b21b6);
+  border: none; color: #fff; border-radius: 8px;
+  padding: 7px 18px; font-size: .85rem; font-weight: 600; cursor: pointer;
+  box-shadow: 0 0 16px #7c3aed44; transition: opacity .2s, transform .1s;
+}
+#btn-connect:hover { opacity: .88; }
+#btn-connect:active { transform: scale(.96); }
+
+/* ── Main grid ────────────────────────────────────── */
+.main-grid { display: grid; grid-template-columns: 1fr 320px; gap: 16px; }
+@media(max-width:720px){ .main-grid { grid-template-columns: 1fr; } }
+
+/* ── Camera card ──────────────────────────────────── */
+.camera-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden; position: relative;
+}
+.camera-wrap {
+  position: relative; width: 100%; aspect-ratio: 4/3;
+  background: #000; overflow: hidden;
+}
+#cam-img {
+  width: 100%; height: 100%; object-fit: cover;
+  display: block; transition: filter .2s;
+}
+#cam-img.blur { filter: blur(4px) brightness(.6); }
+#canvas-overlay {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none;
+}
+.cam-placeholder {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px;
+  color: var(--muted); font-size: .9rem;
+}
+.cam-placeholder .icon { font-size: 3rem; opacity: .4; }
+
+/* scan-line effect */
+.scan-line {
+  position: absolute; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent2), transparent);
+  opacity: 0; pointer-events: none; transition: opacity .4s;
+  animation: scan 2.5s linear infinite;
+}
+.scan-line.active { opacity: 1; }
+@keyframes scan { 0%{top:0%} 100%{top:100%} }
+
+/* corner decorations */
+.corner { position: absolute; width: 20px; height: 20px; pointer-events: none; }
+.corner.tl { top: 8px; left: 8px; border-top: 2px solid var(--accent2); border-left: 2px solid var(--accent2); }
+.corner.tr { top: 8px; right: 8px; border-top: 2px solid var(--accent2); border-right: 2px solid var(--accent2); }
+.corner.bl { bottom: 8px; left: 8px; border-bottom: 2px solid var(--accent2); border-left: 2px solid var(--accent2); }
+.corner.br { bottom: 8px; right: 8px; border-bottom: 2px solid var(--accent2); border-right: 2px solid var(--accent2); }
+
+/* ── Detection overlay badge ──────────────────────── */
+.detection-badge {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  padding: 6px 20px; border-radius: 100px; font-weight: 700; font-size: 1rem;
+  letter-spacing: .08em; opacity: 0; transition: opacity .4s, box-shadow .4s;
+  pointer-events: none; white-space: nowrap;
+}
+.detection-badge.show { opacity: 1; }
+.detection-badge.ok { background: #10b98133; border: 1px solid var(--ok); color: var(--ok); box-shadow: var(--glow-ok); }
+.detection-badge.bad { background: #ef444433; border: 1px solid var(--danger); color: var(--danger); box-shadow: var(--glow-bad); animation: shake .35s ease; }
+.detection-badge.none { background: #f59e0b22; border: 1px solid var(--warn); color: var(--warn); }
+@keyframes shake { 0%,100%{transform:translateX(-50%)} 20%{transform:translateX(calc(-50% - 6px))} 60%{transform:translateX(calc(-50% + 6px))} }
+
+/* ── Camera footer ────────────────────────────────── */
+.camera-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 14px; border-top: 1px solid var(--border);
+}
+.fps-counter { font-size: .75rem; font-family: var(--font-mono); color: var(--muted); }
+.fps-counter span { color: var(--accent2); }
+.interval-display { font-size: .75rem; color: var(--muted); }
+
+/* ── Sidebar ──────────────────────────────────────── */
+.sidebar { display: flex; flex-direction: column; gap: 14px; }
+
+/* ── Result card ──────────────────────────────────── */
+.result-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px; position: relative; overflow: hidden;
+  transition: border-color .4s, box-shadow .4s;
+}
+.result-card::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  background: var(--muted); transition: background .4s;
+}
+.result-card.ok { border-color: #10b98155; box-shadow: var(--glow-ok); }
+.result-card.ok::before { background: linear-gradient(90deg, var(--ok), var(--accent2)); }
+.result-card.bad { border-color: #ef444455; box-shadow: var(--glow-bad); }
+.result-card.bad::before { background: linear-gradient(90deg, var(--danger), #b91c1c); }
+
+.result-label {
+  font-size: 2rem; font-weight: 900; letter-spacing: -.03em; line-height: 1;
+  transition: color .4s;
+}
+.result-label.ok { color: var(--ok); }
+.result-label.bad { color: var(--danger); }
+.result-label.none { color: var(--warn); }
+.result-label.idle { color: var(--muted); }
+
+.conf-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.conf-bar-wrap { flex: 1; background: var(--bg); border-radius: 100px; height: 6px; overflow: hidden; }
+.conf-bar { height: 100%; border-radius: 100px; width: 0%; background: var(--muted); transition: width .5s cubic-bezier(.4,0,.2,1), background .4s; }
+.conf-val { font-size: .85rem; font-family: var(--font-mono); color: var(--muted); min-width: 42px; text-align: right; }
+
+.bbox-info { font-size: .72rem; font-family: var(--font-mono); color: var(--muted); margin-top: 8px; }
+
+/* ── Metrics card ─────────────────────────────────── */
+.metrics-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px 16px;
+}
+.metrics-title { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; margin-bottom: 12px; }
+.metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.metric {
+  background: var(--bg); border-radius: 10px; padding: 10px 12px;
+  border: 1px solid var(--border);
+}
+.metric-val { font-size: 1.4rem; font-weight: 700; font-family: var(--font-mono); }
+.metric-val.ok { color: var(--ok); }
+.metric-val.bad { color: var(--danger); }
+.metric-val.acc { color: var(--accent2); }
+.metric-lbl { font-size: .68rem; color: var(--muted); margin-top: 2px; text-transform: uppercase; letter-spacing: .06em; }
+
+/* ── Threshold slider ─────────────────────────────── */
+.thresh-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px 16px;
+}
+.thresh-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.thresh-header label { font-size: .78rem; color: var(--muted); }
+.thresh-header span { font-size: .85rem; font-family: var(--font-mono); color: var(--accent2); }
+#conf-threshold {
+  -webkit-appearance: none; width: 100%; height: 4px; border-radius: 100px;
+  background: var(--border); outline: none; cursor: pointer;
+}
+#conf-threshold::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--accent2); box-shadow: 0 0 8px var(--accent2);
+}
+
+/* ── Action buttons ───────────────────────────────── */
+.actions-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px;
+}
+.actions-title { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; margin-bottom: 10px; }
+.btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.btn {
+  border: none; border-radius: 9px; padding: 10px 8px;
+  font-size: .82rem; font-weight: 600; cursor: pointer;
+  transition: opacity .2s, transform .1s, box-shadow .2s;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+}
+.btn:hover { opacity: .85; }
+.btn:active { transform: scale(.95); }
+.btn:disabled { opacity: .3; cursor: not-allowed; transform: none; }
+
+.btn-correct { background: #10b98122; color: var(--ok); border: 1px solid var(--ok); }
+.btn-correct:hover:not(:disabled) { box-shadow: 0 0 14px #10b98144; }
+.btn-wrong { background: #ef444422; color: var(--danger); border: 1px solid var(--danger); }
+.btn-wrong:hover:not(:disabled) { box-shadow: 0 0 14px #ef444444; }
+.btn-save { background: #7c3aed22; color: var(--accent); border: 1px solid var(--accent); }
+.btn-save:hover:not(:disabled) { box-shadow: 0 0 14px #7c3aed44; }
+.btn-reset { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+
+/* ── Sound toggle ─────────────────────────────────── */
+.sound-row {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+}
+.sound-row label { font-size: .78rem; color: var(--muted); }
+.toggle { position: relative; display: inline-block; width: 36px; height: 20px; }
+.toggle input { opacity: 0; width: 0; height: 0; }
+.toggle-slider {
+  position: absolute; cursor: pointer; inset: 0;
+  background: var(--border); border-radius: 100px; transition: .3s;
+}
+.toggle-slider::before {
+  content: ''; position: absolute; height: 14px; width: 14px;
+  left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: .3s;
+}
+.toggle input:checked + .toggle-slider { background: var(--accent); }
+.toggle input:checked + .toggle-slider::before { transform: translateX(16px); }
+
+/* ── Toast ────────────────────────────────────────── */
+#toast {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 100px; padding: 10px 22px; font-size: .85rem;
+  box-shadow: 0 8px 32px #0007; transition: transform .35s cubic-bezier(.4,0,.2,1), opacity .35s;
+  opacity: 0; z-index: 999; white-space: nowrap;
+}
+#toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+/* ── Log panel ────────────────────────────────────── */
+.log-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px; grid-column: 1/-1;
+}
+.log-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.log-title { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
+.btn-clear-log { background: none; border: none; color: var(--muted); font-size: .75rem; cursor: pointer; padding: 2px 8px; border-radius: 6px; transition: color .2s; }
+.btn-clear-log:hover { color: var(--text); }
+#log-list {
+  max-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+}
+.log-entry {
+  font-size: .72rem; font-family: var(--font-mono); color: var(--muted);
+  padding: 4px 8px; border-radius: 6px; background: var(--bg);
+  display: flex; gap: 8px; align-items: center;
+}
+.log-entry .log-time { color: #475569; flex-shrink: 0; }
+.log-entry .log-msg { flex: 1; }
+.log-entry.ok .log-msg { color: var(--ok); }
+.log-entry.bad .log-msg { color: var(--danger); }
+.log-entry.info .log-msg { color: var(--accent2); }
+.log-entry.warn .log-msg { color: var(--warn); }
+
+/* ── Flame animation on UNCAPPED ──────────────────── */
+@keyframes flashBg { 0%,100%{background:#06060f} 50%{background:#1a0505} }
+body.alert-flash { animation: flashBg .4s; }
+
+/* ── Responsive ───────────────────────────────────── */
+@media(max-width:480px){
+  .config-bar input[type=text]{ width: 150px; }
+  .result-label { font-size: 1.6rem; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Header -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🖊️</div>
+      <div class="logo-text">PenCap <span>AI</span></div>
+    </div>
+    <div class="status-pill">
+      <div class="pulse" id="status-pulse"></div>
+      <span id="status-text">Idle</span>
+    </div>
+  </header>
+
+  <!-- Config bar -->
+  <div class="config-bar">
+    <label>Webcam URL</label>
+    <input type="text" id="cam-url" value="http://192.168.1.100:8080/video" placeholder="http://<phone-ip>:8080/video"/>
+    <label style="margin-left:8px">Interval (s)</label>
+    <input type="number" id="interval" value="1.5" min="0.5" max="10" step="0.5"/>
+    <label style="margin-left:8px">API</label>
+    <input type="text" id="api-url" value="http://localhost:8000" style="width:180px"/>
+    <button id="btn-connect">▶ Connect</button>
+  </div>
+
+  <!-- Main grid -->
+  <div class="main-grid">
+    <!-- Camera card -->
+    <div class="camera-card">
+      <div class="camera-wrap">
+        <img id="cam-img" alt="Live feed" crossorigin="anonymous"/>
+        <canvas id="canvas-overlay"></canvas>
+        <div class="cam-placeholder" id="placeholder">
+          <div class="icon">📷</div>
+          <div>Enter your IP Webcam URL and press Connect</div>
+        </div>
+        <div class="scan-line" id="scan-line"></div>
+        <div class="detection-badge" id="detection-badge"></div>
+        <div class="corner tl"></div><div class="corner tr"></div>
+        <div class="corner bl"></div><div class="corner br"></div>
+      </div>
+      <div class="camera-footer">
+        <div class="fps-counter">Frame <span id="frame-count">0</span> · Last: <span id="latency">—</span>ms</div>
+        <div class="interval-display" id="interval-display"></div>
+      </div>
+    </div>
+
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <!-- Result -->
+      <div class="result-card" id="result-card">
+        <div style="font-size:.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-bottom:6px">Detection Result</div>
+        <div class="result-label idle" id="result-label">AWAITING</div>
+        <div class="conf-row">
+          <div class="conf-bar-wrap"><div class="conf-bar" id="conf-bar"></div></div>
+          <div class="conf-val" id="conf-val">—</div>
+        </div>
+        <div class="bbox-info" id="bbox-info">No detection</div>
+      </div>
+
+      <!-- Metrics -->
+      <div class="metrics-card">
+        <div class="metrics-title">Session Stats</div>
+        <div class="metrics-grid">
+          <div class="metric"><div class="metric-val ok" id="m-capped">0</div><div class="metric-lbl">Capped</div></div>
+          <div class="metric"><div class="metric-val bad" id="m-uncapped">0</div><div class="metric-lbl">Uncapped</div></div>
+          <div class="metric"><div class="metric-val acc" id="m-total">0</div><div class="metric-lbl">Total</div></div>
+          <div class="metric"><div class="metric-val" id="m-saved" style="color:var(--accent)">0</div><div class="metric-lbl">Saved</div></div>
+        </div>
+      </div>
+
+      <!-- Threshold -->
+      <div class="thresh-card">
+        <div class="thresh-header">
+          <label>Confidence Threshold</label>
+          <span id="thresh-val">0.25</span>
+        </div>
+        <input type="range" id="conf-threshold" min="0.05" max="0.95" step="0.05" value="0.25"/>
+      </div>
+
+      <!-- Actions -->
+      <div class="actions-card">
+        <div class="actions-title">Corrections</div>
+        <div class="btn-grid">
+          <button class="btn btn-correct" id="btn-correct" disabled>✅ Correct</button>
+          <button class="btn btn-wrong" id="btn-wrong" disabled>❌ Flip Label</button>
+          <button class="btn btn-save" id="btn-save" disabled>💾 Save</button>
+          <button class="btn btn-reset" id="btn-reset" disabled>🔄 Reset</button>
+        </div>
+        <div class="sound-row">
+          <label>🔊 Alert on Uncapped</label>
+          <label class="toggle"><input type="checkbox" id="sound-toggle" checked/><span class="toggle-slider"></span></label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Log panel -->
+    <div class="log-card">
+      <div class="log-header">
+        <div class="log-title">Activity Log</div>
+        <button class="btn-clear-log" id="btn-clear-log">Clear</button>
+      </div>
+      <div id="log-list"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

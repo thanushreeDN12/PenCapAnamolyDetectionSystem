@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Logs & runtime artifacts
+backend/logs/*.log
+backend/logs/*.jsonl
+logs/
+dataset/
+
+# Model weights (keep placeholder)
+*.pt
+*.onnx
+!backend/runs/pen_cap/pen_cap_model/weights/PLACE_best.pt_HERE
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
